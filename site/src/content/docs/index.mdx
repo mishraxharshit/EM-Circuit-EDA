@@ -1,0 +1,83 @@
+---
+title: EM-Circuit-EDA
+description: Differentiable Electromagnetic-Circuit Co-Simulation for Analog and RF Design.
+template: splash
+hero:
+  tagline: Differentiable electromagnetic-circuit co-simulation for analog and RF design. A chain of simulators whose gradients tell us how to change a circuit's layout to improve its performance, with every link tested against a trusted reference.
+  image:
+    file: ../../assets/lens.png
+    alt: A 2D electromagnetic wave bending through a dielectric lens, computed on the GPU by this project.
+  actions:
+    - text: Read the vision
+      link: project/01-overview/vision/
+      icon: right-arrow
+    - text: See the roadmap
+      link: project/03-planning/roadmap/
+      variant: secondary
+---
+
+import { Card, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import doubleSlit from '../../assets/double-slit.png';
+import lens from '../../assets/lens.png';
+import cavity from '../../assets/cavity.png';
+
+## The idea
+
+Analog chip designers check a layout with several separate tools: one for the electromagnetic
+(EM) effects of the wires, one for the circuit, one for the result. The tools do not pass
+gradients to each other, so nobody can ask *"which way should I move this wire to improve
+the gain?"* and get an exact answer. This project builds the whole chain so that gradients
+flow through all of it.
+
+```text
+layout geometry → EM / parasitics → circuit model → circuit simulation → performance
+```
+
+## What works today
+
+These pictures are real output of this project's GPU solver (2D Yee FDTD, `wgpu`).
+
+<CardGrid>
+  <Card title="Double slit">
+    <Image src={doubleSlit} alt="Diffraction fringes behind a double slit" />
+  </Card>
+  <Card title="Dielectric lens">
+    <Image src={lens} alt="A wave refracting through a lens" />
+  </Card>
+  <Card title="Resonant cavity">
+    <Image src={cavity} alt="A wave trapped in a cavity leaking through an opening" />
+  </Card>
+</CardGrid>
+
+The GPU solver matches the CPU reference solver exactly on every scene, and the physics
+(wave speed, energy conservation, absorbing boundary, conductors) is tested. Verification so
+far was done on a software GPU; see [ADR 0004](project/05-decisions/0004-gpu-wave-simulation/) for
+what is and is not verified.
+
+## Four tracks, gated
+
+<CardGrid>
+  <Card title="Science" icon="open-book">
+    Are the gradients through EM and circuit correct and useful? Output: a paper.
+    [Research paper plan](project/02-research/publication-plan/).
+  </Card>
+  <Card title="Engineering" icon="rocket">
+    Fast, tested, open-source code in Rust and Python, running on the GPU.
+    [Roadmap](project/03-planning/roadmap/).
+  </Card>
+  <Card title="Learning" icon="pencil">
+    The owner derives and rebuilds every core part. Theory notes and proofs of learning.
+    [Curriculum](project/03-planning/learning-curriculum/).
+  </Card>
+  <Card title="Venture" icon="star">
+    Possible only after the first paper and real users.
+    [Company path](project/07-venture/company-path/).
+  </Card>
+</CardGrid>
+
+## Follow the journey
+
+<LinkCard title="Project journal" description="Dated notes of what was built, what failed and what was learned." href="project/06-journal/" />
+<LinkCard title="Open problems ladder" description="Twelve rungs from an RC circuit to optimisation on an open PDK, each with a gate." href="project/02-research/research-ladder/" />
+<LinkCard title="Decisions (ADR)" description="Why Rust, why our own simulator, why the GPU." href="project/05-decisions/" />

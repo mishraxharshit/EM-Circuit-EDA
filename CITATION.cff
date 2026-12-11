@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "EM-Circuit-EDA: Differentiable Electromagnetic-Circuit Co-Simulation for Analog and RF Design"
+type: software
+license: Apache-2.0
+authors:
+  - family-names: "REPLACE_ME"
+    given-names: "REPLACE_ME"
+    email: "REPLACE_ME"
+date-released: "2026-11-22"
+version: "0.0.0"
+keywords:
+  - differentiable programming
+  - electronic design automation
+  - analog circuits
+  - radio frequency
+  - electromagnetics
+  - FDTD
+  - automatic differentiation

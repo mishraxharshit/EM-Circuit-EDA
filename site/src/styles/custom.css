@@ -1,0 +1,11 @@
+:root {
+  --sl-color-accent-low: #0b2b3a;
+  --sl-color-accent: #0e7490;
+  --sl-color-accent-high: #a5e4f5;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #cdeef7;
+  --sl-color-accent: #0e7490;
+  --sl-color-accent-high: #083344;
+}
+.katex-display { overflow-x: auto; overflow-y: hidden; }

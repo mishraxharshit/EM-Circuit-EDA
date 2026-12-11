@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+.ipynb_checkpoints/
+node_modules/
+target/
+.env
+.env.*
+.DS_Store
+
+# local simulation outputs
+/rc.txt
+/rc_reference.png
+*.raw

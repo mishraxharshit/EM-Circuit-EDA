@@ -1,0 +1,13 @@
+[workspace]
+members = ["crates/engine", "crates/cli", "crates/fdtd", "crates/wavesim"]
+resolver = "2"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# Physics tests run thousands of solver steps; optimise them so they stay fast.
+[profile.test]
+opt-level = 2

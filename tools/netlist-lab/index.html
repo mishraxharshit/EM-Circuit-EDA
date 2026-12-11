@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulator app</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#fff; --fg:#1c1c1c; --muted:#666; --line:#d5d5d5; --grid:#e6e6e6; --panel:#f6f7f9; --accent:#1565c0; --warn:#b26a00; --err:#b00020; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181c; --fg:#e8e8e8; --muted:#9aa0a6; --line:#3a3d42; --grid:#2a2d31; --panel:#1f2227; --accent:#64b5f6; --warn:#ffb74d; --err:#ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); }
+  h1 { font-size:17px; margin:0 8px 0 0; }
+  h1 small { color:var(--muted); font-weight:normal; }
+  select, button { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  button.run { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; cursor:pointer; }
+  button.run:disabled { opacity:.6; cursor:progress; }
+  main { display:grid; grid-template-columns: minmax(280px, 380px) 1fr; gap:14px; padding:14px 16px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  textarea { width:100%; height:420px; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; padding:10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); resize:vertical; tab-size:4; }
+  .hint { font-size:12.5px; color:var(--muted); margin-top:8px; line-height:1.5; }
+  #status { min-height:1.5em; font-size:14px; }
+  #status.err { color:var(--err); font-weight:600; }
+  #warn { color:var(--warn); font-size:13.5px; min-height:0; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:6px 0; }
+  .chip { display:inline-flex; align-items:center; gap:6px; font-size:13px; padding:3px 8px; border:1px solid var(--line); border-radius:14px; cursor:pointer; user-select:none; }
+  .chip .sw { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .chip .val { color:var(--muted); font-variant-numeric: tabular-nums; min-width:5.5em; }
+  canvas { width:100%; height:400px; border:1px solid var(--line); border-radius:6px; display:block; }
+  details { margin-top:10px; font-size:13px; }
+  pre { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px; overflow:auto; max-height:240px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulator app <small>v0</small></h1>
+  <label>Example <select id="example"></select></label>
+  <label>Engine
+    <select id="backend">
+      <option value="ngspice" selected>ngspice (reference)</option>
+      <option value="ecsim" disabled>ecsim, your engine (Phase 2)</option>
+    </select>
+  </label>
+  <button id="run" class="run" title="Ctrl+Enter">Run</button>
+</header>
+
+<main>
+  <section>
+    <textarea id="netlist" spellcheck="false" aria-label="SPICE netlist"></textarea>
+    <div class="hint">
+      First line is the title. One analysis line: <code>.tran</code>, <code>.ac</code> or <code>.dc</code>.
+      Values: <code>1k</code>, <code>10u</code>, <code>2.2meg</code> (<code>m</code> means milli).
+      Currents appear as <code>i(source)</code>. Press <b>Ctrl+Enter</b> to run.
+    </div>
+  </section>
+
+  <section>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="warn"></div>
+    <div class="bar">
+      <div id="legend"></div>
+      <select id="acmode" hidden>
+        <option value="mag">Magnitude (dB)</option>
+        <option value="phase">Phase (degrees)</option>
+      </select>
+    </div>
+    <canvas id="plot"></canvas>
+    <details id="logbox"><summary>Simulator log</summary><pre id="log"></pre></details>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = ["#1565c0", "#d84315", "#2e7d32", "#8e24aa", "#ef6c00", "#00838f", "#c2185b", "#6d4c41"];
+const state = { data: null, visible: new Set(), mode: "mag", hoverPx: null, seq: 0 };
+
+function eng(x) {
+  if (x === 0 || !isFinite(x)) return String(x);
+  const prefixes = [["G",1e9],["M",1e6],["k",1e3],["",1],["m",1e-3],["µ",1e-6],["n",1e-9],["p",1e-12]];
+  const a = Math.abs(x);
+  for (const [s, f] of prefixes) if (a >= f * 0.9995) return parseFloat((x / f).toPrecision(3)) + s;
+  return x.toExponential(2);
+}
+
+function niceNum(x) {
+  const e = Math.floor(Math.log10(x)), f = x / Math.pow(10, e);
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * Math.pow(10, e);
+}
+function niceTicks(min, max, n) {
+  if (!(max > min)) return [min];
+  const step = niceNum((max - min) / (n - 1));
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+
+function currentTraces() {
+  const d = state.data;
+  return d.analysis === "ac" && state.mode === "phase" ? d.traces_phase : d.traces;
+}
+
+function setStatus(text, isError) {
+  const el = $("status"); el.textContent = text; el.className = isError ? "err" : "";
+}
+
+function buildLegend() {
+  const box = $("legend"); box.innerHTML = "";
+  state.data.traces.forEach((t, i) => {
+    const label = document.createElement("label"); label.className = "chip";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = state.visible.has(t.name);
+    cb.addEventListener("change", () => { cb.checked ? state.visible.add(t.name) : state.visible.delete(t.name); draw(); });
+    const sw = document.createElement("span"); sw.className = "sw"; sw.style.background = COLORS[i % COLORS.length];
+    const name = document.createElement("span"); name.textContent = t.name;
+    const val = document.createElement("span"); val.className = "val";
+    label.append(cb, sw, name, val); box.append(label);
+  });
+}
+
+function draw() {
+  const d = state.data; if (!d) return;
+  const cv = $("plot"), ctx = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement);
+  const gridC = css.getPropertyValue("--grid"), textC = css.getPropertyValue("--muted"), axisC = css.getPropertyValue("--line");
+  const L = 64, R = 14, T = 24, B = 38;
+  const xs = d.x, logx = d.analysis === "ac";
+  const xmin = xs[0], xmax = xs[xs.length - 1];
+  const shown = currentTraces().map((t, i) => ({ ...t, color: COLORS[i % COLORS.length] })).filter(t => state.visible.has(t.name));
+
+  let ymin = Infinity, ymax = -Infinity;
+  for (const t of shown) for (const v of t.y) if (v !== null) { if (v < ymin) ymin = v; if (v > ymax) ymax = v; }
+  ctx.font = "12px system-ui, sans-serif";
+  if (!shown.length || !isFinite(ymin)) {
+    ctx.fillStyle = textC; ctx.textAlign = "center"; ctx.fillText("Tick at least one trace above to plot it.", W / 2, H / 2); return;
+  }
+  if (ymax - ymin < 1e-12 * Math.max(1, Math.abs(ymax))) { ymin -= 0.5; ymax += 0.5; }
+  const pad = (ymax - ymin) * 0.06; ymin -= pad; ymax += pad;
+
+  const X = x => L + (logx ? (Math.log10(x) - Math.log10(xmin)) / (Math.log10(xmax) - Math.log10(xmin)) : (x - xmin) / (xmax - xmin)) * (W - L - R);
+  const Y = y => H - B - (y - ymin) / (ymax - ymin) * (H - T - B);
+
+  ctx.lineWidth = 1; ctx.strokeStyle = gridC; ctx.fillStyle = textC; ctx.textAlign = "right";
+  for (const v of niceTicks(ymin, ymax, 6)) { ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(W - R, Y(v)); ctx.stroke(); ctx.fillText(eng(v), L - 6, Y(v) + 4); }
+  let xt;
+  if (logx && Math.floor(Math.log10(xmax)) - Math.ceil(Math.log10(xmin)) >= 1) {
+    xt = []; for (let p = Math.ceil(Math.log10(xmin)); p <= Math.floor(Math.log10(xmax)); p++) xt.push(Math.pow(10, p));
+  } else xt = niceTicks(xmin, xmax, 6);
+  ctx.textAlign = "center";
+  for (const v of xt) { ctx.beginPath(); ctx.moveTo(X(v), T); ctx.lineTo(X(v), H - B); ctx.stroke(); ctx.fillText(eng(v), X(v), H - B + 16); }
+  ctx.fillText(d.xlabel, (L + W - R) / 2, H - 6);
+  ctx.strokeStyle = axisC; ctx.strokeRect(L, T, W - L - R, H - T - B);
+  ctx.textAlign = "left"; ctx.fillText(d.analysis === "ac" ? (state.mode === "mag" ? "dB" : "degrees") : "volts / amps", L + 4, T - 8);
+
+  ctx.save(); ctx.beginPath(); ctx.rect(L, T, W - L - R, H - T - B); ctx.clip(); ctx.lineWidth = 2;
+  for (const t of shown) {
+    ctx.strokeStyle = t.color; ctx.beginPath(); let pen = false;
+    for (let i = 0; i < xs.length; i++) {
+      const y = t.y[i], x = xs[i];
+      if (y === null || x === null) { pen = false; continue; }
+      pen ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)); pen = true;
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // hover readout
+  const vals = document.querySelectorAll("#legend .val"); vals.forEach(v => v.textContent = "");
+  if (state.hoverPx !== null && state.hoverPx >= L && state.hoverPx <= W - R) {
+    const f = (state.hoverPx - L) / (W - L - R);
+    const xq = logx ? Math.pow(10, Math.log10(xmin) + f * (Math.log10(xmax) - Math.log10(xmin))) : xmin + f * (xmax - xmin);
+    let k = 0, best = Infinity;
+    for (let i = 0; i < xs.length; i++) { const dd = Math.abs(xs[i] - xq); if (dd < best) { best = dd; k = i; } }
+    ctx.strokeStyle = textC; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(X(xs[k]), T); ctx.lineTo(X(xs[k]), H - B); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = textC; ctx.textAlign = "right"; ctx.fillText(d.xlabel.split(" ")[0] + " = " + eng(xs[k]), W - R, T - 8);
+    currentTraces().forEach((t, i) => { const v = t.y[k]; if (vals[i]) vals[i].textContent = v === null ? "" : eng(v); });
+  }
+}
+
+function showLog(log) {
+  $("log").textContent = log || "(no output)";
+  const bad = /warning|error|ignored|no such|singular|fail/i.test(log || "");
+  $("warn").textContent = bad ? "ngspice reported a warning or error. Open the simulator log below." : "";
+  $("logbox").open = bad;
+}
+
+async function run() {
+  const mine = ++state.seq; $("run").disabled = true; setStatus("Running…", false);
+  try {
+    const res = await fetch("/api/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ netlist: $("netlist").value, backend: $("backend").value }),
+    });
+    const d = await res.json();
+    if (mine !== state.seq) return;
+    if (!res.ok) { setStatus(d.error || "Request failed", true); if (d.log) { showLog(d.log); $("logbox").open = true; } return; }
+    state.data = d;
+    const volts = d.traces.filter(t => t.name.startsWith("v(")).map(t => t.name);
+    state.visible = new Set(volts.length ? volts : d.traces.map(t => t.name));
+    $("acmode").hidden = d.analysis !== "ac";
+    buildLegend(); showLog(d.log); draw();
+    setStatus(`${d.analysis.toUpperCase()} analysis: ${d.x.length} points, ${d.traces.length} traces`, false);
+  } catch (e) {
+    if (mine === state.seq) setStatus("Cannot reach the simulator server.", true);
+  } finally {
+    if (mine === state.seq) $("run").disabled = false;
+  }
+}
+
+async function boot() {
+  const examples = await (await fetch("/api/examples")).json();
+  const sel = $("example");
+  examples.forEach((e, i) => { const o = document.createElement("option"); o.value = i; o.textContent = e.name; sel.append(o); });
+  const load = () => { $("netlist").value = examples[sel.value].netlist; run(); };
+  sel.addEventListener("change", load);
+  $("run").addEventListener("click", run);
+  $("netlist").addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); } });
+  $("acmode").addEventListener("change", e => { state.mode = e.target.value; draw(); });
+  const cv = $("plot");
+  cv.addEventListener("mousemove", e => { state.hoverPx = e.clientX - cv.getBoundingClientRect().left; draw(); });
+  cv.addEventListener("mouseleave", () => { state.hoverPx = null; draw(); });
+  window.addEventListener("resize", draw);
+  load();
+}
+boot();
+</script>
+</body>
+</html>

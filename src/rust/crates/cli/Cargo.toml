@@ -1,0 +1,10 @@
+[package]
+name = "ecsim"
+description = "Command-line circuit simulator built on em-circuit-eda-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+em-circuit-eda-engine = { path = "../engine" }
