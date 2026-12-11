@@ -4,9 +4,10 @@ title: "EM-Circuit-EDA: Differentiable Electromagnetic-Circuit Co-Simulation for
 type: software
 license: Apache-2.0
 authors:
-  - family-names: "REPLACE_ME"
-    given-names: "REPLACE_ME"
-    email: "REPLACE_ME"
+  - family-names: "Mishra"
+    given-names: "Harshit"
+    alias: "mishraxharshit"
+    # email: "add-your-contact-address-here"   (SECURITY.md and CODE_OF_CONDUCT.md point to it)
 date-released: "2026-11-22"
 version: "0.0.0"
 keywords:
